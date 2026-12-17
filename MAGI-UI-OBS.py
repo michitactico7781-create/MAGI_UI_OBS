@@ -154,7 +154,8 @@ def crear_pdf(respuestas: Dict, votos: Dict, veredicto: str) -> bytes:
     def bloque(texto, tamano=10, color=(30, 30, 30), estilo=""):
         pdf.set_font("Helvetica", estilo, tamano)
         pdf.set_text_color(*color)
-        pdf.multi_cell(0, tamano * 0.55, texto_pdf(texto), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(0, tamano * 0.55, texto_pdf(texto))
 
     codigo = hashlib.md5(respuestas["DILEMA"].encode()).hexdigest()[:8].upper()
     bloque("MAGI SYSTEM - REPORTE DE DELIBERACIÓN", 16, (200, 80, 0), "B")
@@ -169,7 +170,8 @@ def crear_pdf(respuestas: Dict, votos: Dict, veredicto: str) -> bytes:
     pdf.ln(5)
     bloque(f"Resolución final: {veredicto}", 13, (180, 0, 0), "B")
     bloque(respuestas["FINAL"])
-    return bytes(pdf.output())
+    salida = pdf.output(dest="S")  # str en fpdf antiguo, bytes en fpdf2
+    return salida.encode("latin-1") if isinstance(salida, str) else bytes(salida)
 
 
 # ============================================
@@ -243,6 +245,27 @@ header[data-testid="stHeader"]{background:transparent}
 [data-testid="stExpander"] summary,[data-testid="stExpander"] summary:hover{color:#FF8800}
 .pie{text-align:center;color:#6b4a22;font-size:.75rem;letter-spacing:3px;margin-top:10px}
 .w{opacity:0;animation:aparecer .25s ease-out forwards}
+/* refinamiento */
+.stApp{background:radial-gradient(ellipse 80% 45% at 50% 0,#1a0c00 0,#000 70%) fixed #000}
+.cabecera{margin-bottom:18px}
+.cabecera .t{background:linear-gradient(180deg,#FFC266,#FF7A00 65%);-webkit-background-clip:text;background-clip:text;
+ color:transparent;padding-left:6px}
+.cabecera .s{display:flex;align-items:center;justify-content:center;gap:14px}
+.cabecera .s::before,.cabecera .s::after{content:"";width:90px;height:1px;background:linear-gradient(90deg,transparent,#FF8800)}
+.cabecera .s::after{transform:scaleX(-1)}
+.consola,.tarjeta,.st-key-consulta{border-width:1px;background:linear-gradient(180deg,#120a02,#070300 60%)}
+.titulo{font-size:.82rem;color:#FFA033}
+.canal{border-width:1px;border-color:color-mix(in srgb,var(--c) 70%,transparent);
+ background:linear-gradient(90deg,color-mix(in srgb,var(--c) 10%,transparent),transparent 45%);
+ transition:transform .25s ease}
+.canal:hover{transform:translateY(-2px)}
+.barras{height:16px}.barras i{border-radius:8px}
+.resultado{border-top:1px solid rgba(255,136,0,.25);padding-top:14px}
+.tarjeta{border-top:3px solid var(--c,#FF8800)}
+.texto{color:#FFC58A;font-size:.95rem;line-height:1.7}
+.pie{display:flex;align-items:center;gap:14px}
+.pie::before,.pie::after{content:"";flex:1;height:1px;background:rgba(255,136,0,.18)}
+@media(max-width:700px){.cabecera .s::before,.cabecera .s::after{width:24px}}
 @keyframes aparecer{to{opacity:1}}
 @keyframes latido{0%,100%{opacity:1}50%{opacity:.4}}
 @keyframes sello{0%,100%{filter:brightness(1.15) drop-shadow(0 0 8px rgba(255,200,120,.5))}50%{filter:brightness(.65)}}
@@ -304,11 +327,11 @@ if respuestas["FINAL"]:
     resolucion, _ = escribir(respuestas["FINAL"], max(fin for _, fin in escritos.values()))
 
     tarjetas = "".join(
-        f'<div class="tarjeta"><div class="encabezado"><span class="nom">{n}</span>'
+        f'<div class="tarjeta" style="--c:{color_de(n)}"><div class="encabezado"><span class="nom">{n}</span>'
         f'<span class="sello" style="--c:{color_de(n)}">{st.session_state.magi_states[n]}</span></div>'
         f'<div class="texto">{escritos[n][0]}</div></div>' for n in NODOS)
     st.markdown(f'<div class="rejilla">{tarjetas}</div>'
-                f'<div class="tarjeta"><div class="encabezado"><span class="nom">RESOLUCIÓN FINAL</span>'
+                f'<div class="tarjeta" style="--c:{color_decision}"><div class="encabezado"><span class="nom">RESOLUCIÓN FINAL</span>'
                 f'<span class="sello" style="--c:{color_decision}">{decision}</span></div>'
                 f'<div class="texto">{resolucion}</div></div>', unsafe_allow_html=True)
 
