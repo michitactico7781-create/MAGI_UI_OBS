@@ -493,11 +493,11 @@ class MAGIVoice:
 MODELO = "openai/gpt-oss-120b"
 
 NODOS = {
-    "MELCHIOR": {"icono": "🔬", "temp": 0.3,
+    "MELCHIOR": {"temp": 0.3,
                  "rol": "la científica: lógica, evidencia, riesgos medibles"},
-    "BALTHASAR": {"icono": "🛡️", "temp": 0.5,
+    "BALTHASAR": {"temp": 0.5,
                   "rol": "la madre: ética, protección de las personas, a quién se daña"},
-    "CASPER": {"icono": "🌸", "temp": 0.7,
+    "CASPER": {"temp": 0.7,
                "rol": "la mujer: intuición, deseo, interés propio y viabilidad práctica"},
 }
 
@@ -1467,7 +1467,7 @@ resolucion, _ = escribir(st.session_state.magi_responses["FINAL"],
 
 # Mostrar respuestas anteriores si existen
 if any(st.session_state.magi_responses.values()):
-    with st.expander("📜 COMPLETE DELIBERATION RECORD", expanded=True):
+    with st.expander("COMPLETE DELIBERATION RECORD", expanded=True):
         st.markdown("""
         <div style='color:#FF6600; font-family:"Share Tech Mono"; text-shadow: 0 0 10px rgba(255,102,0,0.3);'>
             >>> DELIBERATION RECORD ACCESSED <<<
@@ -1569,7 +1569,7 @@ if st.session_state.magi_responses["FINAL"]:
     )
     
     st.download_button(
-        label="📄  CLASSIFIED REPORT  ·  DOWNLOAD PDF",
+        label="CLASSIFIED REPORT  ·  DOWNLOAD PDF",
         data=pdf_bytes,
         file_name=f"MAGI_REPORT_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
         mime="application/pdf",
@@ -1579,13 +1579,13 @@ if st.session_state.magi_responses["FINAL"]:
 
 # Sidebar mejorado con herramientas de asistente
 with st.sidebar:
-    st.markdown("### 🔐 SYSTEM ACCESS CONTROL")
+    st.markdown("### SYSTEM ACCESS CONTROL")
     
     if "GROQ_API_KEY" in st.secrets:
         api_key = st.secrets["GROQ_API_KEY"]
-        st.success("🔑 API KEY: ACTIVE")
+        st.success("API KEY: ACTIVE")
     else:
-        api_key = st.text_input("🔑 GROQ API KEY", type="password", key="api_key_input")
+        api_key = st.text_input("GROQ API KEY", type="password", key="api_key_input")
     
     if not api_key:
         st.warning("> ENTER API KEY TO INITIALIZE SYSTEM")
@@ -1593,15 +1593,15 @@ with st.sidebar:
     st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
     
     # Panel de herramientas del asistente
-    st.markdown("### 🛠️ ASSISTANT TOOLS")
+    st.markdown("### ASSISTANT TOOLS")
     
-    tool_tabs = st.tabs(["💻 SYSTEM", "📧 EMAIL", "📅 TASKS"])
+    tool_tabs = st.tabs(["SYSTEM", "EMAIL", "TASKS"])
     
     with tool_tabs[0]:
         st.markdown("**System Control**")
         sys_command = st.selectbox("Command:", ["get_time", "get_system_info", "list_directory"])
         
-        if st.button("⚡ Execute Command", use_container_width=True):
+        if st.button("Execute Command", use_container_width=True):
             with st.spinner("Executing..."):
                 result = st.session_state.magi_tools.system_control(sys_command, safe_mode=True)
                 st.json(result)
@@ -1613,7 +1613,7 @@ with st.sidebar:
         email_body = st.text_area("Body:", key="email_body")
         email_node = st.selectbox("From:", ["MELCHIOR", "BALTHASAR", "CASPER"])
         
-        if st.button("📧 Compose Email", use_container_width=True):
+        if st.button("Compose Email", use_container_width=True):
             with st.spinner("Composing..."):
                 email = st.session_state.magi_tools.compose_email(email_to, email_subject, email_body, email_node)
                 st.json(email)
@@ -1624,7 +1624,7 @@ with st.sidebar:
         task_priority = st.slider("Priority:", 1, 5, 3)
         task_time = st.time_input("Schedule time:", datetime.time(9, 0))
         
-        if st.button("📅 Schedule Task", use_container_width=True):
+        if st.button("Schedule Task", use_container_width=True):
             with st.spinner("Scheduling..."):
                 schedule_time = datetime.datetime.combine(datetime.date.today(), task_time)
                 task = st.session_state.magi_tools.schedule_task(task_desc, schedule_time, task_priority)
@@ -1633,7 +1633,7 @@ with st.sidebar:
     st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
     
     # Historial mejorado
-    st.markdown("### 📊 MISSION HISTORY")
+    st.markdown("### MISSION HISTORY")
     if st.session_state.history:
         for i, entry in enumerate(reversed(st.session_state.history[-10:])):
             with st.expander(f"MISSION {len(st.session_state.history)-i}: {entry.get('timestamp', 'UNKNOWN')}"):
@@ -1644,20 +1644,20 @@ with st.sidebar:
     
     # Controles del sistema
     st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
-    st.markdown("### ⚙️ SYSTEM CONTROLS")
+    st.markdown("### SYSTEM CONTROLS")
     
     col_btn1, col_btn2, col_btn3 = st.columns(3)
     with col_btn1:
-        if st.button("🔄 UPDATE", use_container_width=True):
+        if st.button("UPDATE", use_container_width=True):
             st.session_state.toxicity_level = min(100, st.session_state.toxicity_level + random.randint(5, 15))
             st.rerun()
     with col_btn2:
-        if st.button("🗑️ CLEAR", use_container_width=True):
+        if st.button("CLEAR", use_container_width=True):
             st.session_state.history = []
             st.session_state.magi_memory = MAGIMemory()
             st.rerun()
     with col_btn3:
-        if st.button("🔊 VOICE", use_container_width=True):
+        if st.button("VOICE", use_container_width=True):
             st.session_state.voice_active = not st.session_state.get('voice_active', False)
             st.rerun()
     
@@ -1668,7 +1668,7 @@ with st.sidebar:
     if st.session_state.get('voice_active', False):
         st.markdown("""
         <div class="voice-active" style="padding:10px; text-align:center; margin-top:10px;">
-            🎤 VOICE INTERFACE: ACTIVE
+            VOICE INTERFACE: ACTIVE
         </div>
         """, unsafe_allow_html=True)
 
@@ -1676,11 +1676,6 @@ with st.sidebar:
 # ESTILO SUAVE Y "VIVO" (se aplica al final para tener prioridad)
 # ============================================
 st.markdown("""<style>
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
-/* Tipografía redondeada en toda la app (los iconos de Streamlit no se tocan) */
-.stApp, .stApp *:not([data-testid="stIconMaterial"]):not(.material-icons):not([class*="material-symbols"]){
- font-family:'Nunito','Segoe UI',system-ui,sans-serif!important}
-.consola *,.consulta-titulo,.stButton button *,.st-key-descarga button *{letter-spacing:1px}
 .stApp::before{display:none!important}
 header[data-testid="stHeader"]{background:#000!important;border:none!important}
 .stExpander summary{background:#0d0700!important;border-radius:20px}.stExpander summary *{color:#FF8800!important}
@@ -1717,7 +1712,7 @@ h1,h2,h3{border-bottom:none!important}
 .st-key-descarga button,.st-key-voz button,.st-key-consulta [data-testid="stChatInput"]>div{
  min-height:68px!important;border-radius:34px!important;border:1.5px solid #FF8800!important;
  background:#120900!important;animation:respirar 3s ease-in-out infinite}
-.st-key-voz button p{font-size:1.7rem}
+.st-key-voz button [data-testid="stIconMaterial"]{font-size:1.8rem}
 .st-key-descarga button,.st-key-voz button{color:#FFB000!important;letter-spacing:3px}
 .st-key-descarga button:hover,.st-key-voz button:hover{background:#FF8800!important;color:#000!important}
 .st-key-descarga button:hover *,.st-key-voz button:hover *{color:#000!important}
@@ -1751,7 +1746,7 @@ with st.container(border=True, key="consulta"):
     with col_input1:
         dilema = st.chat_input("Enter code to MAGI...", key="query_input")
     with col_input2:
-        if st.button("🎤", key="voz", help="Ingreso de voz", use_container_width=True):
+        if st.button("", icon=":material/mic:", key="voz", help="Ingreso de voz", use_container_width=True):
             st.info("Voice input simulation: 'Analyze the security protocol vulnerability'")
 
 # Procesamiento principal mejorado con debate real
@@ -1766,28 +1761,28 @@ if dilema and api_key:
     try:
         magi = MAGIDebateSystem(Groq(api_key=api_key))
 
-        with st.status("🔄 MAGI DELIBERATION PROTOCOL v4.0", expanded=True) as status:
+        with st.status("MAGI DELIBERATION PROTOCOL v4.0", expanded=True) as status:
             progress_bar = st.progress(0)
 
             # Fase 1: voto independiente (ningún nodo ve a los otros)
             votos = {}
             for i, nombre in enumerate(NODOS, start=1):
-                st.write(f"{NODOS[nombre]['icono']} {nombre}: analizando...")
+                st.write(f"{nombre}: analizando...")
                 votos[nombre] = magi.consultar_nodo(nombre, dilema)
                 progress_bar.progress(i * 20)
 
             # Fase 2: debate cruzado (cada nodo critica a los otros dos)
-            st.write("⚡ CROSS-EXAMINATION: debate entre nodos...")
+            st.write("CROSS-EXAMINATION: debate entre nodos...")
             criticas = magi.debatir(votos, dilema)
             progress_bar.progress(80)
 
             # Fase 3: la decisión la calcula el código, no el modelo
             veredicto, confianza = decidir(votos)
 
-            st.write("📜 FINAL RESOLUTION: redactando...")
+            st.write("FINAL RESOLUTION: redactando...")
             final_resp = magi.sintetizar(dilema, votos, criticas, veredicto)
             progress_bar.progress(100)
-            status.update(label=f"✅ DELIBERATION COMPLETE - VERDICT: {veredicto.value}",
+            status.update(label=f"DELIBERATION COMPLETE - VERDICT: {veredicto.value}",
                           state="complete", expanded=False)
 
         for nombre, v in votos.items():
@@ -1821,29 +1816,29 @@ if dilema and api_key:
 # ============================================
 st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
 
-with st.expander("🤖 VIRTUAL ASSISTANT INTERFACE [NEW v4.0]", expanded=False):
-    st.markdown("### 🎯 RAPID ACTION COMMANDS")
+with st.expander("VIRTUAL ASSISTANT INTERFACE [NEW v4.0]", expanded=False):
+    st.markdown("### RAPID ACTION COMMANDS")
     
     col_action1, col_action2, col_action3, col_action4 = st.columns(4)
     
     with col_action1:
-        if st.button("📊 ANALYZE DATA", use_container_width=True):
+        if st.button("ANALYZE DATA", use_container_width=True):
             test_data = [random.randint(1, 100) for _ in range(10)]
             analysis = st.session_state.magi_tools.analyze_data(test_data, "statistical")
             st.json(analysis)
     
     with col_action2:
-        if st.button("💻 SYSTEM STATUS", use_container_width=True):
+        if st.button("SYSTEM STATUS", use_container_width=True):
             sys_info = st.session_state.magi_tools.system_control("get_system_info")
             st.json(sys_info)
             
-        if st.button("⚡ RUN SANDBOX", use_container_width=True):
+        if st.button("RUN SANDBOX", use_container_width=True):
             code = "print('MAGI System Test')\nresult = sum([1,2,3,4,5])\nprint(f'Sum: {result}')"
             exec_result = st.session_state.magi_tools.execute_code(code)
             st.json(exec_result)
     
     with col_action3:
-        if st.button("📧 DRAFT EMAIL", use_container_width=True):
+        if st.button("DRAFT EMAIL", use_container_width=True):
             email = st.session_state.magi_tools.compose_email(
                 "commander@nerv.org", 
                 "MAGI Status Report", 
@@ -1851,7 +1846,7 @@ with st.expander("🤖 VIRTUAL ASSISTANT INTERFACE [NEW v4.0]", expanded=False):
             )
             st.json(email)
             
-        if st.button("📅 PLAN TASK", use_container_width=True):
+        if st.button("PLAN TASK", use_container_width=True):
             task = st.session_state.magi_tools.schedule_task(
                 "System diagnostic check",
                 datetime.datetime.now() + datetime.timedelta(hours=1),
@@ -1860,13 +1855,13 @@ with st.expander("🤖 VIRTUAL ASSISTANT INTERFACE [NEW v4.0]", expanded=False):
             st.json(task)
     
     with col_action4:
-        if st.button("🧠 MEMORY STATUS", use_container_width=True):
+        if st.button("MEMORY STATUS", use_container_width=True):
             memory_size = len(st.session_state.magi_memory.short_term) + \
                          len(st.session_state.magi_memory.episodic) + \
                          len(st.session_state.magi_memory.long_term)
             st.metric("Total Memories", memory_size)
             
-        if st.button("🔄 RESET VOICE", use_container_width=True):
+        if st.button("RESET VOICE", use_container_width=True):
             st.session_state.voice_active = False
             st.success("Voice system reset")
 
