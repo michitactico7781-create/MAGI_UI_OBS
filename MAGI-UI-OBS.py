@@ -17,6 +17,7 @@ from enum import Enum
 import requests
 from collections import deque
 import hashlib
+import html
 
 # ============================================
 # CONFIGURACIÓN INICIAL MEJORADA
@@ -487,196 +488,112 @@ class MAGIVoice:
         return self.text_to_speech(message, voice_mapping.get(node))
 
 # ============================================
-# SISTEMA DE DEBATE MEJORADO
+# SISTEMA DE DEBATE
 # ============================================
+MODELO = "openai/gpt-oss-120b"
+
+NODOS = {
+    "MELCHIOR": {"icono": "🔬", "temp": 0.3,
+                 "rol": "la científica: lógica, evidencia, riesgos medibles"},
+    "BALTHASAR": {"icono": "🛡️", "temp": 0.5,
+                  "rol": "la madre: ética, protección de las personas, a quién se daña"},
+    "CASPER": {"icono": "🌸", "temp": 0.7,
+               "rol": "la mujer: intuición, deseo, interés propio y viabilidad práctica"},
+}
+
+KANJI = {"APROBADO": "承 認", "RECHAZADO": "否 定", "ABSTENCION": "保 留"}
+
+
+def color_voto(estado: str) -> str:
+    return {"承 認": "#00FFC8", "否 定": "#FF0000", "保 留": "#FFCC00"}.get(estado, "#888888")
+
+
+def clase_voto(estado: str) -> str:
+    return {"承 認": "status-approved", "否 定": "status-denied"}.get(estado, "")
+
+
+def seguro(texto: str) -> str:
+    """Evita que texto externo se interprete como HTML"""
+    return html.escape(texto).replace("\n", "<br>")
+
+
+def pdf_a_bytes(pdf) -> bytes:
+    """Funciona con fpdf (antiguo) y con fpdf2"""
+    salida = pdf.output(dest="S")
+    return salida.encode("latin-1", "ignore") if isinstance(salida, str) else bytes(salida)
+
+
+def leer_voto(texto: str) -> Dict:
+    """Valida el JSON del nodo. Ante cualquier duda, abstención."""
+    try:
+        datos = json.loads(texto)
+        voto = str(datos["voto"]).strip().upper().replace("Ó", "O")
+        if voto not in KANJI:
+            raise ValueError("voto no reconocido")
+        confianza = min(max(float(datos.get("confianza", 0)), 0.0), 1.0)
+        return {"voto": voto, "confianza": confianza, "razon": str(datos.get("razon", ""))}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {"voto": "ABSTENCION", "confianza": 0.0,
+                "razon": "El nodo no devolvió un voto válido."}
+
+
+def decidir(votos: Dict) -> Tuple[DecisionType, float]:
+    """Mayoría de 2 de 3. La confianza es el promedio de la mayoría."""
+    for voto, decision in (("APROBADO", DecisionType.APPROVED),
+                           ("RECHAZADO", DecisionType.DENIED)):
+        mayoria = [v["confianza"] for v in votos.values() if v["voto"] == voto]
+        if len(mayoria) >= 2:
+            return decision, sum(mayoria) / len(mayoria)
+    return DecisionType.UNCERTAIN, 0.0
+
+
 class MAGIDebateSystem:
-    """Sistema de debate y deliberación real"""
-    
     def __init__(self, client: Groq):
         self.client = client
-        self.tools = MAGITools()
-        self.memory = MAGIMemory()
-    
-    def extract_decision_from_analysis(self, analysis: str) -> Tuple[DecisionType, float]:
-        """Extrae la decisión real del análisis del nodo"""
-        analysis_lower = analysis.lower()
-        
-        # Patrones de aprobación
-        approve_patterns = [
-            r'\b(aprobado|aprobar|aceptar|proceder|continuar|afirmativo)\b',
-            r'\b(recomiendo|sugiero|propongo)\s+(aprobar|continuar|proceder)\b'
-        ]
-        
-        # Patrones de rechazo
-        deny_patterns = [
-            r'\b(rechazado|denegado|negar|detener|cancelar|negativo)\b',
-            r'\b(no\s+recomiendo|no\s+sugiero|no\s+proceder|riesgo\s+alto)\b'
-        ]
-        
-        # Contar ocurrencias
-        approve_score = sum(len(re.findall(pattern, analysis_lower)) for pattern in approve_patterns)
-        deny_score = sum(len(re.findall(pattern, analysis_lower)) for pattern in deny_patterns)
-        
-        # Calcular confianza
-        total_mentions = approve_score + deny_score
-        if total_mentions == 0:
-            return DecisionType.UNCERTAIN, 0.3
-        
-        if approve_score > deny_score:
-            confidence = approve_score / total_mentions
-            return DecisionType.APPROVED, min(confidence, 0.9)
-        elif deny_score > approve_score:
-            confidence = deny_score / total_mentions
-            return DecisionType.DENIED, min(confidence, 0.9)
-        else:
-            return DecisionType.UNCERTAIN, 0.5
-    
-    def cross_examine_nodes(self, analyses: Dict[NodeType, str], dilemma: str) -> Dict[NodeType, str]:
-        """Debate cruzado entre nodos"""
-        critiques = {}
-        
-        for node, analysis in analyses.items():
-            # Otros nodos critican este análisis
-            other_nodes = [n for n in analyses.keys() if n != node]
-            
-            critique_prompt = f"""
-            Analiza críticamente el siguiente análisis del nodo {node.value} sobre:
-            DILEMA: {dilema}
-            
-            ANÁLISIS DE {node.value}:
-            {analysis[:500]}
-            
-            Como nodo {other_nodes[0].value}, proporciona:
-            1. Fortalezas del análisis
-            2. Debilidades o puntos ciegos
-            3. Lo que tu perspectiva puede aportar
-            
-            Sé constructivo pero crítico.
-            """
-            
-            try:
-                completion = self.client.chat.completions.create(
-                    messages=[
-                        {"role": "system", "content": f"Eres {other_nodes[0].value} del sistema MAGI."},
-                        {"role": "user", "content": critique_prompt}
-                    ],
-                    model="llama-3.3-70b-versatile",
-                    temperature=0.6,
-                    max_tokens=500
-                )
-                
-                critiques[node] = completion.choices[0].message.content
-            except:
-                critiques[node] = f"[CRÍTICA DE {other_nodes[0].value}] No disponible temporalmente"
-        
-        return critiques
-    
-    def hierarchical_synthesis(self, analyses: Dict[NodeType, str], dilemma: str) -> Dict:
-        """Síntesis jerárquica completa"""
-        
-        # Paso 1: Debate cruzado
-        critiques = self.cross_examine_nodes(analyses, dilemma)
-        
-        # Paso 2: Meta-análisis
-        meta_analysis = self._meta_analyze(analyses, critiques)
-        
-        # Paso 3: Decisión ponderada
-        decisions = {}
-        for node, analysis in analyses.items():
-            decision, confidence = self.extract_decision_from_analysis(analysis)
-            decisions[node] = {
-                "decision": decision,
-                "confidence": confidence,
-                "analysis_length": len(analysis)
-            }
-        
-        # Paso 4: Síntesis final
-        final_decision = self._weighted_decision(decisions)
-        
-        return {
-            "critiques": critiques,
-            "meta_analysis": meta_analysis,
-            "individual_decisions": decisions,
-            "final_decision": final_decision,
-            "deliberation_quality": self._assess_deliberation_quality(decisions, critiques)
-        }
-    
-    def _meta_analyze(self, analyses: Dict[NodeType, str], critiques: Dict[NodeType, str]) -> str:
-        """Meta-análisis de patrones"""
-        all_text = " ".join(list(analyses.values()) + list(critiques.values()))
-        
-        # Análisis de sentimiento
-        sentiment = self.tools._sentiment_analysis(all_text)
-        
-        # Patrones comunes
-        common_themes = self._extract_common_themes(all_text)
-        
-        return f"Meta-análisis: Sentimiento {sentiment['sentiment']}, Temas comunes: {common_themes}"
-    
-    def _extract_common_themes(self, text: str) -> List[str]:
-        """Extrae temas comunes del texto"""
-        themes = []
-        
-        theme_indicators = {
-            "risk": r'\b(riesgo|peligro|amenaza)\b',
-            "opportunity": r'\b(oportunidad|beneficio|ventaja)\b',
-            "ethics": r'\b(ética|moral|deber|obligación)\b',
-            "practicality": r'\b(práctico|implementación|viable)\b',
-            "innovation": r'\b(innovación|avance|progreso)\b'
-        }
-        
-        for theme, pattern in theme_indicators.items():
-            if re.search(pattern, text.lower()):
-                themes.append(theme)
-        
-        return themes if themes else ["general_analysis"]
-    
-    def _weighted_decision(self, decisions: Dict[NodeType, Dict]) -> Dict:
-        """Decisión ponderada basada en confianza y tipo de nodo"""
-        
-        node_weights = {
-            NodeType.MELCHIOR: 1.0,  # Ciencia tiene peso estándar
-            NodeType.BALTHASAR: 1.2,  # Ética tiene peso mayor en dilemas morales
-            NodeType.CASPER: 0.9      # Intuición tiene peso ligeramente menor
-        }
-        
-        approval_score = 0
-        denial_score = 0
-        total_weight = 0
-        
-        for node, decision_data in decisions.items():
-            weight = node_weights.get(node, 1.0) * decision_data["confidence"]
-            total_weight += weight
-            
-            if decision_data["decision"] == DecisionType.APPROVED:
-                approval_score += weight
-            elif decision_data["decision"] == DecisionType.DENIED:
-                denial_score += weight
-        
-        if total_weight == 0:
-            return {"decision": DecisionType.UNCERTAIN, "confidence": 0.0}
-        
-        approval_ratio = approval_score / total_weight
-        
-        if approval_ratio > 0.6:
-            return {"decision": DecisionType.APPROVED, "confidence": approval_ratio}
-        elif approval_ratio < 0.4:
-            return {"decision": DecisionType.DENIED, "confidence": 1 - approval_ratio}
-        else:
-            return {"decision": DecisionType.UNCERTAIN, "confidence": abs(0.5 - approval_ratio)}
-    
-    def _assess_deliberation_quality(self, decisions: Dict, critiques: Dict) -> str:
-        """Evalúa la calidad de la deliberación"""
-        avg_confidence = sum(d["confidence"] for d in decisions.values()) / len(decisions)
-        has_critiques = len(critiques) > 0
-        
-        if avg_confidence > 0.8 and has_critiques:
-            return "HIGH_QUALITY"
-        elif avg_confidence > 0.6:
-            return "ADEQUATE"
-        else:
-            return "LOW_QUALITY_NEEDS_REVIEW"
 
+    def _preguntar(self, sistema: str, usuario: str, temp: float, **extra) -> str:
+        respuesta = self.client.chat.completions.create(
+            messages=[{"role": "system", "content": sistema},
+                      {"role": "user", "content": usuario}],
+            model=MODELO, temperature=temp, max_tokens=3000, **extra)
+        return respuesta.choices[0].message.content or ""
+
+    def consultar_nodo(self, nombre: str, dilema: str) -> Dict:
+        sistema = (
+            f"Eres {nombre}, del sistema MAGI. Representas {NODOS[nombre]['rol']}. "
+            "Responde en español y SOLO con un objeto JSON con estas claves: "
+            '"voto" ("APROBADO", "RECHAZADO" o "ABSTENCION"), '
+            '"confianza" (número de 0 a 1) y "razon" (texto de máximo 150 palabras). '
+            "Usa ABSTENCION si faltan datos o la consulta no se puede aprobar ni rechazar.")
+        return leer_voto(self._preguntar(sistema, dilema, NODOS[nombre]["temp"],
+                                         response_format={"type": "json_object"}))
+
+    def debatir(self, votos: Dict, dilema: str) -> Dict[str, str]:
+        criticas = {}
+        for nombre in NODOS:
+            otros = "\n\n".join(f"{n} votó {v['voto']}: {v['razon']}"
+                                 for n, v in votos.items() if n != nombre)
+            criticas[nombre] = self._preguntar(
+                f"Eres {nombre}, del sistema MAGI. Representas {NODOS[nombre]['rol']}.",
+                f"Dilema: {dilema}\n\n{otros}\n\n"
+                "En máximo 100 palabras, señala los puntos ciegos de estos análisis.",
+                NODOS[nombre]["temp"])
+        return criticas
+
+    def sintetizar(self, dilema: str, votos: Dict, criticas: Dict, veredicto: DecisionType) -> str:
+        datos = json.dumps({"votos": votos, "criticas": criticas}, ensure_ascii=False)
+        return self._preguntar(
+            "Eres el sistema MAGI integrado. El veredicto ya está decidido y no puedes cambiarlo. "
+            "Explica en español el razonamiento, los desacuerdos y las acciones recomendadas. "
+            "Si es UNCERTAIN, di que no hubo consenso y qué información falta.",
+            f"Dilema: {dilema}\nVeredicto: {veredicto.value}\nDeliberación: {datos}", 0.4)
+
+
+def reiniciar_deliberacion():
+    st.session_state.magi_states = {n: "待 機" for n in NODOS}
+    st.session_state.magi_responses = {k: "" for k in [*NODOS, "FINAL", "DILEMA"]}
+    st.session_state.real_decisions = {}
+    st.session_state.final_decision = None
 # ============================================
 # INICIALIZACIÓN DE SESIÓN MEJORADA
 # ============================================
@@ -687,12 +604,7 @@ if "toxicity_level" not in st.session_state:
     st.session_state.toxicity_level = 30
 
 if "magi_states" not in st.session_state:
-    st.session_state.magi_states = {
-        "MELCHIOR": "承 認", 
-        "BALTHASAR": "承 認", 
-        "CASPER": "承 認"
-    }
-
+    st.session_state.magi_states = {n: "待 機" for n in NODOS}
 if "magi_responses" not in st.session_state:
     st.session_state.magi_responses = {
         "MELCHIOR": "",
@@ -1379,7 +1291,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
         pdf.cell(0, 10, f">>> {nombre} <<<", ln=True)
         
         # Voto del nodo
-        node_name = nombre.split("(")[0].strip()
+        node_name = nombre.split("-")[0]
         voto = votes.get(node_name, "UNKNOWN")
         pdf.set_font("Courier", "B", 9)
         pdf.cell(0, 6, f"VOTE: {voto}", ln=True)
@@ -1402,16 +1314,6 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
     pdf.set_text_color(200, 200, 200)
     pdf.multi_cell(0, 6, limpiar_texto_para_pdf(final, 4000))
     
-    # Recomendaciones
-    pdf.ln(10)
-    pdf.set_font("Courier", "B", 10)
-    pdf.set_text_color(0, 255, 200)
-    pdf.cell(0, 8, ">>> RECOMMENDED ACTIONS <<<", ln=True)
-    pdf.set_font("Courier", "", 9)
-    pdf.set_text_color(200, 200, 200)
-    pdf.cell(0, 6, "- Implement monitoring protocols", ln=True)
-    pdf.cell(0, 6, "- Schedule follow-up analysis", ln=True)
-    pdf.cell(0, 6, "- Update system parameters", ln=True)
     
     # Pie de página
     pdf.ln(15)
@@ -1420,7 +1322,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
     pdf.cell(0, 8, "MAGI SYSTEM v4.0 AWAKENING | CLASSIFICATION: TOP SECRET // NOFORN", ln=True, align='C')
     pdf.cell(0, 8, "UNAUTHORIZED ACCESS WILL BE PROSECUTED UNDER INTERNATIONAL LAW", ln=True, align='C')
     
-    return pdf.output(dest='S').encode('latin-1', 'ignore')
+    return pdf_a_bytes(pdf)
 
 def mostrar_secuencia_boot_mejorada():
     """Secuencia de arranque más dramática"""
@@ -1494,14 +1396,14 @@ with col1:
     <div class="magi-hexagon">
         <div class="magi-name" style="font-size: 1.5em;">MELCHIOR-1</div>
         <div style="color:#00CCFF; font-size:1.1em; letter-spacing:2px;">SCIENCE MODULE</div>
-        <div class="magi-status {'status-approved' if estado_mel == '承 認' else 'status-denied'}" style="font-size: 3em;">
+        <div class="magi-status {clase_voto(estado_mel)}" style="font-size: 3em;">
             {estado_mel}
         </div>
         <div style="color:#888; font-size:0.9em; margin-top:15px;">
             LOGIC | DATA | ANALYSIS | PRECISION
         </div>
         <div style="color:#00CCFF; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('MELCHIOR', {}).get('confidence', 0.85):.1%}
+            Confidence: {st.session_state.real_decisions.get('MELCHIOR', {}).get('confianza', 0):.0%}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1512,14 +1414,14 @@ with col2:
     <div class="magi-hexagon">
         <div class="magi-name" style="font-size: 1.5em;">BALTHASAR-2</div>
         <div style="color:#00FFAA; font-size:1.1em; letter-spacing:2px;">MOTHER MODULE</div>
-        <div class="magi-status {'status-approved' if estado_bal == '承 認' else 'status-denied'}" style="font-size: 3em;">
+        <div class="magi-status {clase_voto(estado_bal)}" style="font-size: 3em;">
             {estado_bal}
         </div>
         <div style="color:#888; font-size:0.9em; margin-top:15px;">
             ETHICS | PROTECTION | CARE | WISDOM
         </div>
         <div style="color:#00FFAA; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('BALTHASAR', {}).get('confidence', 0.85):.1%}
+            Confidence: {st.session_state.real_decisions.get('BALTHASAR', {}).get('confianza', 0):.0%}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1530,23 +1432,25 @@ with col3:
     <div class="magi-hexagon">
         <div class="magi-name" style="font-size: 1.5em;">CASPER-3</div>
         <div style="color:#FF6600; font-size:1.1em; letter-spacing:2px;">WOMAN MODULE</div>
-        <div class="magi-status {'status-approved' if estado_cas == '承 認' else 'status-denied'}" style="font-size: 3em;">
+        <div class="magi-status {clase_voto(estado_cas)}" style="font-size: 3em;">
             {estado_cas}
         </div>
         <div style="color:#888; font-size:0.9em; margin-top:15px;">
             INTUITION | PRACTICALITY | DESIRE | INSTINCT
         </div>
         <div style="color:#FF6600; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('CASPER', {}).get('confidence', 0.85):.1%}
+            Confidence: {st.session_state.real_decisions.get('CASPER', {}).get('confianza', 0):.0%}
         </div>
     </div>
     """, unsafe_allow_html=True)
 
-# Panel de decisión
-decision = "APPROVED" if sum(1 for state in st.session_state.magi_states.values() if state == "承 認") >= 2 else "DENIED"
-decision_class = "decision-approved" if decision == "APPROVED" else "decision-denied"
-decision_color = "#00FFC8" if decision == "APPROVED" else "#FF0000"
-
+# Panel de decisión (una sola fuente de verdad)
+decision, decision_class, decision_color = {
+    "APPROVED": ("APPROVED", "decision-approved", "#00FFC8"),
+    "DENIED": ("DENIED", "decision-denied", "#FF0000"),
+    "UNCERTAIN": ("SIN CONSENSO", "", "#FFCC00"),
+    None: ("EN ESPERA", "", "#888888"),
+}[st.session_state.get("final_decision")]
 st.markdown(f"""
 <div class="decision-panel {decision_class}" style="animation: glitch 5s infinite;">
     <div style="font-size: 1.5rem; color: #aaa; margin-bottom: 15px; letter-spacing: 3px;">
@@ -1557,12 +1461,9 @@ st.markdown(f"""
     </div>
     <div style="margin-top: 20px; color: #888; font-size: 1.1rem;">
         Voting Matrix: 
-        <span style="color: {'#00FFC8' if estado_mel == '承 認' else '#FF0000'}">MELCHIOR: {estado_mel}</span> | 
-        <span style="color: {'#00FFC8' if estado_bal == '承 認' else '#FF0000'}">BALTHASAR: {estado_bal}</span> | 
-        <span style="color: {'#00FFC8' if estado_cas == '承 認' else '#FF0000'}">CASPER: {estado_cas}</span>
-    </div>
-    <div style="margin-top: 15px; color: #FF6600; font-size: 0.9rem;">
-        DELIBERATION QUALITY: {st.session_state.get('deliberation_quality', 'AWAITING INPUT')}
+        <span style="color: {color_voto(estado_mel)}">MELCHIOR: {estado_mel}</span> | 
+        <span style="color: {color_voto(estado_bal)}">BALTHASAR: {estado_bal}</span> | 
+        <span style="color: {color_voto(estado_cas)}">CASPER: {estado_cas}</span>
     </div>
 </div>
 """, unsafe_allow_html=True)
@@ -1587,12 +1488,12 @@ if any(st.session_state.magi_responses.values()):
             <div class="response-card melchior-card">
                 <div class="response-title">
                     <span style="font-size: 1.3em;">MELCHIOR-1</span>
-                    <span style="color: {'#00FFC8' if estado_mel == '承 認' else '#FF0000'}; font-size: 1.5em;">
+                    <span style="color: {color_voto(estado_mel)}; font-size: 1.5em;">
                         {estado_mel}
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {st.session_state.magi_responses["MELCHIOR"]}
+                    {seguro(st.session_state.magi_responses["MELCHIOR"])}
                 </div>
                 <div style="color:#00CCFF; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: SCIENTIFIC | TOKENS: {len(st.session_state.magi_responses['MELCHIOR'].split())}
@@ -1606,12 +1507,12 @@ if any(st.session_state.magi_responses.values()):
             <div class="response-card balthasar-card">
                 <div class="response-title">
                     <span style="font-size: 1.3em;">BALTHASAR-2</span>
-                    <span style="color: {'#00FFC8' if estado_bal == '承 認' else '#FF0000'}; font-size: 1.5em;">
+                    <span style="color: {color_voto(estado_bal)}; font-size: 1.5em;">
                         {estado_bal}
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {st.session_state.magi_responses["BALTHASAR"]}
+                    {seguro(st.session_state.magi_responses["BALTHASAR"])}
                 </div>
                 <div style="color:#00FFAA; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: ETHICAL | TOKENS: {len(st.session_state.magi_responses['BALTHASAR'].split())}
@@ -1625,12 +1526,12 @@ if any(st.session_state.magi_responses.values()):
             <div class="response-card casper-card">
                 <div class="response-title">
                     <span style="font-size: 1.3em;">CASPER-3</span>
-                    <span style="color: {'#00FFC8' if estado_cas == '承 認' else '#FF0000'}; font-size: 1.5em;">
+                    <span style="color: {color_voto(estado_cas)}; font-size: 1.5em;">
                         {estado_cas}
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {st.session_state.magi_responses["CASPER"]}
+                    {seguro(st.session_state.magi_responses["CASPER"])}
                 </div>
                 <div style="color:#FF6600; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: INTUITIVE | TOKENS: {len(st.session_state.magi_responses['CASPER'].split())}
@@ -1651,11 +1552,11 @@ if any(st.session_state.magi_responses.values()):
                 </span>
             </div>
             <div class="response-content" style="font-size: 1.2em;">
-                {st.session_state.magi_responses["FINAL"]}
+                {seguro(st.session_state.magi_responses["FINAL"])}
             </div>
             <div style="color:#FF0000; margin-top:15px; font-size:0.9em; border-top: 1px solid #FF0000; padding-top:10px;">
                 SYSTEM CONFIDENCE: {st.session_state.get('final_confidence', 0.85):.1%} | 
-                DELIBERATION CYCLES: {st.session_state.get('deliberation_cycles', 3)}
+                DELIBERATION ROUNDS: 2
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -1676,7 +1577,7 @@ if st.session_state.magi_responses["FINAL"]:
         st.session_state.magi_responses["BALTHASAR"],
         st.session_state.magi_responses["CASPER"],
         st.session_state.magi_responses["FINAL"],
-        {"MELCHIOR": estado_mel, "BALTHASAR": estado_bal, "CASPER": estado_cas},
+        {n: v["voto"] for n, v in st.session_state.real_decisions.items()},
         st.session_state.get('final_confidence', 0.85)
     )
     
@@ -1710,19 +1611,9 @@ with st.sidebar:
     # Panel de herramientas del asistente
     st.markdown("### 🛠️ ASSISTANT TOOLS")
     
-    tool_tabs = st.tabs(["🔍 SEARCH", "💻 SYSTEM", "📧 EMAIL", "📅 TASKS"])
+    tool_tabs = st.tabs(["💻 SYSTEM", "📧 EMAIL", "📅 TASKS"])
     
     with tool_tabs[0]:
-        st.markdown("**Web Search Tool**")
-        search_query = st.text_input("Search query:", key="tool_search")
-        node_perspective = st.selectbox("Node perspective:", ["MELCHIOR", "BALTHASAR", "CASPER"])
-        
-        if st.button("🔍 Execute Search", use_container_width=True):
-            with st.spinner("Searching..."):
-                results = st.session_state.magi_tools.search_web(search_query, node_perspective)
-                st.json(results)
-    
-    with tool_tabs[1]:
         st.markdown("**System Control**")
         sys_command = st.selectbox("Command:", ["get_time", "get_system_info", "list_directory"])
         
@@ -1731,7 +1622,7 @@ with st.sidebar:
                 result = st.session_state.magi_tools.system_control(sys_command, safe_mode=True)
                 st.json(result)
     
-    with tool_tabs[2]:
+    with tool_tabs[1]:
         st.markdown("**Email Composer**")
         email_to = st.text_input("To:", key="email_to")
         email_subject = st.text_input("Subject:", key="email_subject")
@@ -1743,7 +1634,7 @@ with st.sidebar:
                 email = st.session_state.magi_tools.compose_email(email_to, email_subject, email_body, email_node)
                 st.json(email)
     
-    with tool_tabs[3]:
+    with tool_tabs[2]:
         st.markdown("**Task Scheduler**")
         task_desc = st.text_input("Task description:", key="task_desc")
         task_priority = st.slider("Priority:", 1, 5, 3)
@@ -1763,7 +1654,6 @@ with st.sidebar:
         for i, entry in enumerate(reversed(st.session_state.history[-10:])):
             with st.expander(f"MISSION {len(st.session_state.history)-i}: {entry.get('timestamp', 'UNKNOWN')}"):
                 st.write(f"**Decision:** `{entry.get('decision', 'UNKNOWN')}`")
-                st.write(f"**Quality:** `{entry.get('quality', 'STANDARD')}`")
                 st.write(f"**Confidence:** `{entry.get('confidence', 0.0):.1%}`")
     else:
         st.write("> No mission records in database")
@@ -1817,333 +1707,66 @@ with col_input2:
 
 # Procesamiento principal mejorado con debate real
 if dilema and api_key:
-    # Detectar tipo de acción
-    action_type = ActionType.SOLVE_DILEMMA  # Default
-    if dilema.lower().startswith("search"):
-        action_type = ActionType.SEARCH_WEB
-    elif dilema.lower().startswith("execute") or dilema.lower().startswith("run"):
-        action_type = ActionType.EXECUTE_CODE
-    elif dilema.lower().startswith("compose"):
-        action_type = ActionType.COMPOSE_EMAIL
-    elif dilema.lower().startswith("schedule"):
-        action_type = ActionType.SCHEDULE_TASK
-    
-    # Mostrar reconocimiento de comando
     with st.chat_message("user"):
-        st.markdown(f"""
-        <div style='color:#FF6600; font-family:"Share Tech Mono";'>
-            > QUERY RECEIVED: "{dilema[:100]}..."
-            > ACTION TYPE DETECTED: {action_type.value.upper()}
-            > INITIATING PROCESSING...
-        </div>
-        """, unsafe_allow_html=True)
-    
+        st.text(f"> QUERY RECEIVED: {dilema}")
+
+    # Limpiar el resultado anterior antes de deliberar
+    reiniciar_deliberacion()
     st.session_state.magi_responses["DILEMA"] = dilema
-    
+
     try:
-        client = Groq(api_key=api_key)
-        debate_system = MAGIDebateSystem(client)
-        
+        magi = MAGIDebateSystem(Groq(api_key=api_key))
+
         with st.status("🔄 MAGI DELIBERATION PROTOCOL v4.0", expanded=True) as status:
             progress_bar = st.progress(0)
-            
-            # Mensajes de progreso detallados
-            progress_messages = [
-                ("🔬 MELCHIOR-1: Scientific Analysis & Web Search...", 25),
-                ("🛡️ BALTHASAR-2: Ethical Framework Application...", 50),
-                ("🌸 CASPER-3: Intuitive Pattern Recognition...", 75),
-                ("⚡ CROSS-EXAMINATION: Node Debate Initiated...", 85),
-                ("🧬 META-ANALYSIS: Synthesizing Perspectives...", 95),
-                ("📜 FINAL RESOLUTION: Generating Verdict...", 100)
-            ]
-            
-            # Fase 1: Análisis individual con búsqueda web
-            st.write(progress_messages[0][0])
-            
-            # Melchior con búsqueda científica
-            search_results = st.session_state.magi_tools.search_web(dilema, "MELCHIOR")
-            
-            completion_m = client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": f"""Eres MELCHIOR-1, el nodo científico del sistema MAGI v4.0.
-                    Eres lógico, preciso y basado en datos. Tu deber es analizar con rigor científico.
-                    
-                    DILEMA A ANALIZAR: {dilema}
-                    
-                    DATOS DE BÚSQUEDA CIENTÍFICA: {json.dumps(search_results.get('results', []))}
-                    
-                    Proporciona:
-                    1. Análisis científico completo (usa los datos proporcionados)
-                    2. Evaluación de riesgos y beneficios
-                    3. Tu voto final: "APROBADO" o "RECHAZADO" con justificación clara
-                    
-                    Responde en español. Sé exhaustivo pero conciso."""},
-                    {"role": "user", "content": "Proporciona tu análisis científico completo y voto final."}
-                ],
-                model="llama-3.3-70b-versatile",
-                temperature=0.3,
-                max_tokens=1500
-            )
-            m_resp = completion_m.choices[0].message.content
-            st.session_state.magi_responses["MELCHIOR"] = m_resp
-            progress_bar.progress(progress_messages[0][1])
-            time.sleep(0.5)
-            
-            # Balthasar con análisis ético
-            st.write(progress_messages[1][0])
-            search_results_b = st.session_state.magi_tools.search_web(dilema, "BALTHASAR")
-            
-            completion_b = client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": f"""Eres BALTHASAR-2, el nodo materno/ético del sistema MAGI v4.0.
-                    Eres compasivo, protector y ético. Analizas desde la moral y la protección humana.
-                    
-                    DILEMA: {dilema}
-                    
-                    REFERENCIAS ÉTICAS: {json.dumps(search_results_b.get('results', []))}
-                    
-                    Proporciona:
-                    1. Análisis ético y moral completo
-                    2. Implicaciones para la protección humana
-                    3. Tu voto final: "APROBADO" o "RECHAZADO" con justificación ética
-                    
-                    Responde en español."""},
-                    {"role": "user", "content": "Proporciona tu análisis ético completo y voto final."}
-                ],
-                model="llama-3.3-70b-versatile",
-                temperature=0.5,
-                max_tokens=1500
-            )
-            b_resp = completion_b.choices[0].message.content
-            st.session_state.magi_responses["BALTHASAR"] = b_resp
-            progress_bar.progress(progress_messages[1][1])
-            time.sleep(0.5)
-            
-            # Casper con intuición
-            st.write(progress_messages[2][0])
-            search_results_c = st.session_state.magi_tools.search_web(dilema, "CASPER")
-            
-            completion_c = client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": f"""Eres CASPER-3, el nodo intuitivo/práctico del sistema MAGI v4.0.
-                    Eres intuitivo, pragmático y orientado a resultados. Actúas por interés propio inteligente.
-                    
-                    DILEMA: {dilema}
-                    
-                    CASOS PRÁCTICOS: {json.dumps(search_results_c.get('results', []))}
-                    
-                    Proporciona:
-                    1. Análisis intuitivo y práctico completo
-                    2. Viabilidad y consecuencias prácticas
-                    3. Tu voto final: "APROBADO" o "RECHAZADO" con justificación pragmática
-                    
-                    Responde en español."""},
-                    {"role": "user", "content": "Proporciona tu análisis intuitivo completo y voto final."}
-                ],
-                model="llama-3.3-70b-versatile",
-                temperature=0.7,
-                max_tokens=1500
-            )
-            c_resp = completion_c.choices[0].message.content
-            st.session_state.magi_responses["CASPER"] = c_resp
-            progress_bar.progress(progress_messages[2][1])
-            time.sleep(0.5)
-            
-            # Fase 2: Debate cruzado y extracción de decisiones reales
-            st.write(progress_messages[3][0])
-            
-            analyses_dict = {
-                NodeType.MELCHIOR: m_resp,
-                NodeType.BALTHASAR: b_resp,
-                NodeType.CASPER: c_resp
-            }
-            
-            # Extraer decisiones reales (NO aleatorias)
-            real_decisions = {}
-            for node, analysis in analyses_dict.items():
-                decision_type, confidence = debate_system.extract_decision_from_analysis(analysis)
-                real_decisions[node] = {
-                    "decision": decision_type,
-                    "confidence": confidence,
-                    "vote": "承 認" if decision_type == DecisionType.APPROVED else "否 定"
-                }
-            
-            st.session_state.real_decisions = real_decisions
-            
-            # Actualizar estados basados en decisiones reales
-            for node_name in st.session_state.magi_states:
-                node_enum = NodeType[node_name]
-                st.session_state.magi_states[node_name] = real_decisions[node_enum]["vote"]
-            
-            # Debate cruzado
-            critiques = debate_system.cross_examine_nodes(analyses_dict, dilema)
-            
-            # Almacenar críticas para mostrar
-            st.session_state.magi_critiques = critiques
-            
-            progress_bar.progress(progress_messages[3][1])
-            time.sleep(1)
-            
-            # Fase 3: Meta-análisis y síntesis final
-            st.write(progress_messages[4][0])
-            
-            deliberation_result = debate_system.hierarchical_synthesis(analyses_dict, dilema)
-            st.session_state.deliberation_quality = deliberation_result["deliberation_quality"]
-            st.session_state.final_confidence = deliberation_result["final_decision"]["confidence"]
-            st.session_state.deliberation_cycles = 3
-            
-            progress_bar.progress(progress_messages[4][1])
-            time.sleep(0.5)
-            
-            # Fase 4: Resolución final integrada
-            st.write(progress_messages[5][0])
-            
-            final_decision_text = deliberation_result["final_decision"]["decision"].value
-            
-                        # Fase 4: Resolución final integrada
-            st.write(progress_messages[5][0])
-            
-            final_decision_text = deliberation_result["final_decision"]["decision"].value
-            
-            # CORRECCIÓN: Convertir NodeType a strings para serialización
-            real_decisions_serializable = {}
-            for k, v in real_decisions.items():
-                key_str = k.value if hasattr(k, 'value') else str(k)
-                # Convertir DecisionType a string
-                v_serializable = {}
-                for vk, vv in v.items():
-                    if hasattr(vv, 'value'):
-                        v_serializable[vk] = vv.value
-                    else:
-                        v_serializable[vk] = vv
-                real_decisions_serializable[key_str] = v_serializable
-            
-            # CORRECCIÓN: Convertir críticas para serialización
-            critiques_serializable = {}
-            for k, v in critiques.items():
-                key_str = k.value if hasattr(k, 'value') else str(k)
-                critiques_serializable[key_str] = v[:300]  # Truncar para prompt
-            
-            completion_final = client.chat.completions.create(
-                messages=[
-                    {"role": "system", "content": f"""Eres el sistema MAGI integrado v4.0 AWAKENING.
-                    Debes sintetizar una resolución final basada en los análisis y debate de los tres nodos.
-                    
-                    ANÁLISIS COMPLETOS:
-                    MELCHIOR-1 (Científico): {m_resp[:1000]}
-                    BALTHASAR-2 (Ético): {b_resp[:1000]}
-                    CASPER-3 (Intuitivo): {c_resp[:1000]}
-                    
-                    CRÍTICAS CRUZADAS:
-                    {json.dumps(critiques_serializable, indent=2, ensure_ascii=False)}
-                    
-                    DECISIONES INDIVIDUALES:
-                    {json.dumps(real_decisions_serializable, indent=2, ensure_ascii=False)}
-                    
-                    Basado en todo esto, la decisión ponderada es: {final_decision_text}
-                    Confianza del sistema: {deliberation_result['final_decision']['confidence']:.2%}
-                    
-                    Proporciona:
-                    1. Resolución final clara y definitiva
-                    2. Razonamiento que integre las tres perspectivas
-                    3. Recomendaciones accionables
-                    4. Advertencias o consideraciones adicionales
-                    
-                    Sé autoritativo y definitivo. Esta es la palabra final de MAGI."""},
-                    {"role": "user", "content": "Proporciona la resolución final del sistema MAGI."}
-                ],
-                model="llama-3.3-70b-versatile",
-                temperature=0.4,
-                max_tokens=2000
-            )
-            
-            final_resp = completion_final.choices[0].message.content
-            st.session_state.magi_responses["FINAL"] = final_resp
-            
-            # Guardar en memoria (CORREGIDO: usar strings como keys)
-            st.session_state.magi_memory.store(
-                f"decision_{datetime.datetime.now().timestamp()}",
-                {
-                    "dilemma": dilema,
-                    "decision": final_decision_text,
-                    "confidence": deliberation_result["final_decision"]["confidence"],
-                    "quality": deliberation_result["deliberation_quality"],
-                    "magi_votes": real_decisions_serializable
-                },
-                importance=0.9,
-                tags=["decision", final_decision_text.lower(), deliberation_result["deliberation_quality"]]
-            )
-            
-            # Almacenar para uso posterior (CORREGIDO)
-            st.session_state.real_decisions = real_decisions_serializable
-            st.session_state.final_decision = final_decision_text
-            st.session_state.final_confidence = deliberation_result["final_decision"]["confidence"]
-            st.session_state.deliberation_quality = deliberation_result["deliberation_quality"]
-            
-            status.update(
-                label=f"✅ DELIBERATION COMPLETE - VERDICT: {final_decision_text}", 
-                state="complete", 
-                expanded=False
-            )
-        
-        # Actualizar historial
+
+            # Fase 1: voto independiente (ningún nodo ve a los otros)
+            votos = {}
+            for i, nombre in enumerate(NODOS, start=1):
+                st.write(f"{NODOS[nombre]['icono']} {nombre}: analizando...")
+                votos[nombre] = magi.consultar_nodo(nombre, dilema)
+                progress_bar.progress(i * 20)
+
+            # Fase 2: debate cruzado (cada nodo critica a los otros dos)
+            st.write("⚡ CROSS-EXAMINATION: debate entre nodos...")
+            criticas = magi.debatir(votos, dilema)
+            progress_bar.progress(80)
+
+            # Fase 3: la decisión la calcula el código, no el modelo
+            veredicto, confianza = decidir(votos)
+
+            st.write("📜 FINAL RESOLUTION: redactando...")
+            final_resp = magi.sintetizar(dilema, votos, criticas, veredicto)
+            progress_bar.progress(100)
+            status.update(label=f"✅ DELIBERATION COMPLETE - VERDICT: {veredicto.value}",
+                          state="complete", expanded=False)
+
+        for nombre, v in votos.items():
+            st.session_state.magi_responses[nombre] = v["razon"]
+            st.session_state.magi_states[nombre] = KANJI[v["voto"]]
+            st.session_state.real_decisions[nombre] = v
+        st.session_state.magi_responses["FINAL"] = final_resp
+        st.session_state.magi_critiques = criticas
+        st.session_state.final_decision = veredicto.value
+        st.session_state.final_confidence = confianza
+
+        st.session_state.magi_memory.store(
+            f"decision_{datetime.datetime.now().timestamp()}",
+            {"dilemma": dilema, "decision": veredicto.value, "magi_votes": votos},
+            importance=0.9,
+            tags=["decision", veredicto.value.lower()]
+        )
         st.session_state.history.append({
             "dilema": dilema[:100],
-            "resolucion": final_resp[:200],
-            "decision": final_decision_text,
-            "confidence": deliberation_result["final_decision"]["confidence"],
-            "quality": deliberation_result["deliberation_quality"],
+            "decision": veredicto.value,
+            "confidence": confianza,
             "timestamp": datetime.datetime.now().strftime("%H:%M:%S")
         })
-        
-        # Notificación de completado
-        st.markdown(f"""
-        <div class="notification" style="position:relative; margin:20px 0; animation: slideIn 0.5s ease-out;">
-            <div style='color:#00FFC8; font-family:"Share Tech Mono";'>
-                ✅ MAGI DELIBERATION CYCLE COMPLETE
-                <br>Decision: {final_decision_text}
-                <br>Confidence: {deliberation_result['final_decision']['confidence']:.1%}
-                <br>Quality: {deliberation_result['deliberation_quality']}
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Simular respuesta de voz si está activa
-        if st.session_state.get('voice_active', False):
-            voice_response = st.session_state.magi_voice.text_to_speech(
-                f"Deliberation complete. Decision: {final_decision_text}. Confidence: {deliberation_result['final_decision']['confidence']:.1%}"
-            )
-            st.info(f"🔊 Voice output generated ({voice_response['duration_seconds']:.1f}s)")
-        
-        time.sleep(1)
         st.rerun()
-        
+
     except Exception as e:
-        # Mostrar error con estilo Evangelion
-        st.markdown(f"""
-        <div style='background-color: rgba(255, 0, 0, 0.1); 
-                    border: 1px solid #FF0000; 
-                    padding: 20px; 
-                    border-radius: 5px;
-                    margin: 20px 0;'>
-            <div style='color:#FF0000; font-family:"Share Tech Mono"; font-size: 1.2em;'>
-                >>> CRITICAL SYSTEM ERROR <<<
-            </div>
-            <div style='color:#FF6600; font-family:"Share Tech Mono"; margin-top: 10px;'>
-                ERROR CODE: {str(e)[:200]}
-            </div>
-            <div style='color:#FFCC00; font-family:"Share Tech Mono"; margin-top: 10px;'>
-                >>> FALLBACK PROTOCOLS ENGAGED <<<
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-        
-        # Fallback robusto
-        st.session_state.magi_responses["MELCHIOR"] = f"> MELCHIOR ANALYSIS: System perturbation detected. Recommend cautious analysis of: {dilema[:50]}..."
-        st.session_state.magi_responses["BALTHASAR"] = f"> BALTHASAR ANALYSIS: Ethical protocols interrupted. Defaulting to protective stance."
-        st.session_state.magi_responses["CASPER"] = f"> CASPER ANALYSIS: Intuitive systems compromised. Practical assessment pending."
-        st.session_state.magi_responses["FINAL"] = f"> INTEGRATED RESPONSE: System error has compromised full deliberation. Manual override recommended."
-        
+        # Sin respuestas inventadas: se muestra el error y no hay veredicto
+        st.error(f"CRITICAL SYSTEM ERROR: {str(e)[:300]}")
 # ============================================
 # PANEL DE ASISTENTE VIRTUAL (NUEVO)
 # ============================================
@@ -2155,9 +1778,6 @@ with st.expander("🤖 VIRTUAL ASSISTANT INTERFACE [NEW v4.0]", expanded=False):
     col_action1, col_action2, col_action3, col_action4 = st.columns(4)
     
     with col_action1:
-        if st.button("🔍 QUICK SEARCH", use_container_width=True):
-            st.info("Search functionality ready")
-            
         if st.button("📊 ANALYZE DATA", use_container_width=True):
             test_data = [random.randint(1, 100) for _ in range(10)]
             analysis = st.session_state.magi_tools.analyze_data(test_data, "statistical")
