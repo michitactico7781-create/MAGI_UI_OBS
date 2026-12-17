@@ -1385,88 +1385,65 @@ with col_status4:
 
 st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
 
-# TRIUNVIRATO MEJORADO
-st.markdown("### ⬡ MAGI TRIUMVIRATE DELIBERATION MATRIX")
+# CONSOLA TÁCTICA: tres canales de deliberación y un contador de votos
+estado_mel, estado_bal, estado_cas = (st.session_state.magi_states[n] for n in NODOS)
 
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    estado_mel = st.session_state.magi_states["MELCHIOR"]
-    st.markdown(f"""
-    <div class="magi-hexagon">
-        <div class="magi-name" style="font-size: 1.5em;">MELCHIOR-1</div>
-        <div style="color:#00CCFF; font-size:1.1em; letter-spacing:2px;">SCIENCE MODULE</div>
-        <div class="magi-status {clase_voto(estado_mel)}" style="font-size: 3em;">
-            {estado_mel}
-        </div>
-        <div style="color:#888; font-size:0.9em; margin-top:15px;">
-            LOGIC | DATA | ANALYSIS | PRECISION
-        </div>
-        <div style="color:#00CCFF; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('MELCHIOR', {}).get('confianza', 0):.0%}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with col2:
-    estado_bal = st.session_state.magi_states["BALTHASAR"]
-    st.markdown(f"""
-    <div class="magi-hexagon">
-        <div class="magi-name" style="font-size: 1.5em;">BALTHASAR-2</div>
-        <div style="color:#00FFAA; font-size:1.1em; letter-spacing:2px;">MOTHER MODULE</div>
-        <div class="magi-status {clase_voto(estado_bal)}" style="font-size: 3em;">
-            {estado_bal}
-        </div>
-        <div style="color:#888; font-size:0.9em; margin-top:15px;">
-            ETHICS | PROTECTION | CARE | WISDOM
-        </div>
-        <div style="color:#00FFAA; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('BALTHASAR', {}).get('confianza', 0):.0%}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with col3:
-    estado_cas = st.session_state.magi_states["CASPER"]
-    st.markdown(f"""
-    <div class="magi-hexagon">
-        <div class="magi-name" style="font-size: 1.5em;">CASPER-3</div>
-        <div style="color:#FF6600; font-size:1.1em; letter-spacing:2px;">WOMAN MODULE</div>
-        <div class="magi-status {clase_voto(estado_cas)}" style="font-size: 3em;">
-            {estado_cas}
-        </div>
-        <div style="color:#888; font-size:0.9em; margin-top:15px;">
-            INTUITION | PRACTICALITY | DESIRE | INSTINCT
-        </div>
-        <div style="color:#FF6600; font-size:0.8em; margin-top:10px;">
-            Confidence: {st.session_state.real_decisions.get('CASPER', {}).get('confianza', 0):.0%}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-# Panel de decisión (una sola fuente de verdad)
-decision, decision_class, decision_color = {
-    "APPROVED": ("APPROVED", "decision-approved", "#00FFC8"),
-    "DENIED": ("DENIED", "decision-denied", "#FF0000"),
-    "UNCERTAIN": ("SIN CONSENSO", "", "#FFCC00"),
-    None: ("EN ESPERA", "", "#888888"),
+decision, decision_color = {
+    "APPROVED": ("APPROVED", "#00FFC8"),
+    "DENIED": ("DENIED", "#FF3030"),
+    "UNCERTAIN": ("SIN CONSENSO", "#FFCC00"),
+    None: ("EN ESPERA", "#FF8800"),
 }[st.session_state.get("final_decision")]
-st.markdown(f"""
-<div class="decision-panel {decision_class}" style="animation: glitch 5s infinite;">
-    <div style="font-size: 1.5rem; color: #aaa; margin-bottom: 15px; letter-spacing: 3px;">
-        >>> SYSTEM VERDICT (2/3 MAJORITY REQUIRED) <<<
-    </div>
-    <div class="decision-text" style="color: {decision_color}; font-size: 4em; letter-spacing: 5px;">
-        {decision}
-    </div>
-    <div style="margin-top: 20px; color: #888; font-size: 1.1rem;">
-        Voting Matrix: 
-        <span style="color: {color_voto(estado_mel)}">MELCHIOR: {estado_mel}</span> | 
-        <span style="color: {color_voto(estado_bal)}">BALTHASAR: {estado_bal}</span> | 
-        <span style="color: {color_voto(estado_cas)}">CASPER: {estado_cas}</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+
+
+def canal(numero: int, nombre: str) -> str:
+    estado = st.session_state.magi_states[nombre]
+    confianza = st.session_state.real_decisions.get(nombre, {}).get("confianza", 0)
+    color = color_voto(estado) if estado != "待 機" else "#FF8800"
+    barras = "".join(f'<i class="{"on" if i < round(confianza * 20) else ""}"></i>'
+                     for i in range(20))
+    return (f'<div class="canal" style="--c:{color}">'
+            f'<div class="num">0{numero}</div>'
+            f'<div><div class="nom">{nombre}</div><div class="rol">{ROLES[nombre]}</div></div>'
+            f'<div class="medidor"><div class="barras">{barras}</div>'
+            f'<div class="pct">CONFIANZA {confianza:.0%}</div></div>'
+            f'<div class="voto">{estado}</div></div>')
+
+
+ROLES = {"MELCHIOR": "CIENCIA // DATOS", "BALTHASAR": "ÉTICA // PROTECCIÓN",
+         "CASPER": "INTUICIÓN // PRÁCTICA"}
+
+lamparas = "".join(f'<b style="--c:{color_voto(e) if e != "待 機" else "#442200"}"></b>'
+                   for e in st.session_state.magi_states.values())
+
+st.markdown("""<style>
+.consola{border:2px solid #FF8800;background:#080400;padding:14px;position:relative;z-index:2;
+ clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px)}
+.cinta{height:10px;background:repeating-linear-gradient(135deg,#FF8800 0 12px,#000 12px 24px)}
+.titulo{display:flex;justify-content:space-between;color:#FF8800;font-family:'Share Tech Mono',monospace;
+ letter-spacing:3px;margin:10px 0}
+.canal{display:grid;grid-template-columns:64px 1.3fr 2fr 120px;gap:14px;align-items:center;
+ border:1px solid var(--c);border-left:10px solid var(--c);margin:8px 0;padding:10px 14px;
+ font-family:'Share Tech Mono',monospace;box-shadow:inset 0 0 25px color-mix(in srgb,var(--c) 18%,transparent)}
+.num{font:900 2rem 'Orbitron',sans-serif;color:var(--c)}
+.nom{font:700 1.3rem 'Orbitron',sans-serif;color:#FFB000;letter-spacing:3px}
+.rol,.pct{color:#B87020;font-size:.8rem;letter-spacing:2px}
+.barras{display:flex;gap:3px;height:22px}.barras i{flex:1;background:#2a1600}.barras i.on{background:var(--c)}
+.voto{font-size:2rem;text-align:center;color:#000;background:var(--c);padding:4px;white-space:nowrap}
+.resultado{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+ border-top:2px solid #FF8800;margin-top:12px;padding-top:12px}
+.lamparas b{display:inline-block;width:34px;height:14px;margin-right:6px;background:var(--c);box-shadow:0 0 10px var(--c)}
+.fallo{font:900 2.4rem 'Orbitron',sans-serif;letter-spacing:6px}
+@media(max-width:768px){.canal{grid-template-columns:44px 1fr 100px}.medidor{grid-column:1/-1;order:5}}
+</style>""", unsafe_allow_html=True)
+
+st.markdown(
+    '<div class="consola"><div class="cinta"></div>'
+    '<div class="titulo"><span>MAGI // CONSEJO DE DELIBERACIÓN</span><span>MAYORÍA 2 DE 3</span></div>'
+    + "".join(canal(i, n) for i, n in enumerate(NODOS, start=1))
+    + f'<div class="resultado"><div class="lamparas">{lamparas}</div>'
+    f'<div class="fallo" style="color:{decision_color}">{decision}</div></div></div>',
+    unsafe_allow_html=True)
 
 st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
 
