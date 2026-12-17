@@ -1556,16 +1556,8 @@ if any(st.session_state.magi_responses.values()):
         </div>
         """, unsafe_allow_html=True)
 
-# Descarga de PDF mejorada
+# Descarga del reporte: un solo botón
 if st.session_state.magi_responses["FINAL"]:
-    st.markdown("""
-    <div class="download-section" style="animation: slideIn 0.5s ease-out;">
-        <div class="download-title">📄 CLASSIFIED REPORT DOWNLOAD</div>
-        <div class="download-instruction">
-            ⬇️ <strong>Download complete MAGI deliberation report with all analyses and metadata</strong>
-        </div>
-    """, unsafe_allow_html=True)
-    
     pdf_bytes = crear_pdf_evangelion_mejorado(
         st.session_state.magi_responses["DILEMA"],
         st.session_state.magi_responses["MELCHIOR"],
@@ -1576,17 +1568,14 @@ if st.session_state.magi_responses["FINAL"]:
         st.session_state.get('final_confidence', 0.85)
     )
     
-    col1, col2, col3 = st.columns([1, 2, 1])
-    with col2:
-        st.download_button(
-            label="⬇️ DOWNLOAD TOP SECRET REPORT (PDF)",
-            data=pdf_bytes,
-            file_name=f"MAGI_REPORT_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-            mime="application/pdf",
-            use_container_width=True
-        )
-    
-    st.markdown("</div>", unsafe_allow_html=True)
+    st.download_button(
+        label="📄  CLASSIFIED REPORT  ·  DOWNLOAD PDF",
+        data=pdf_bytes,
+        file_name=f"MAGI_REPORT_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+        mime="application/pdf",
+        key="descarga",
+        use_container_width=True
+    )
 
 # Sidebar mejorado con herramientas de asistente
 with st.sidebar:
@@ -1687,6 +1676,11 @@ with st.sidebar:
 # ESTILO SUAVE Y "VIVO" (se aplica al final para tener prioridad)
 # ============================================
 st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+/* Tipografía redondeada en toda la app (los iconos de Streamlit no se tocan) */
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not(.material-icons):not([class*="material-symbols"]){
+ font-family:'Nunito','Segoe UI',system-ui,sans-serif!important}
+.consola *,.consulta-titulo,.stButton button *,.st-key-descarga button *{letter-spacing:1px}
 .stApp::before{display:none!important}
 header[data-testid="stHeader"]{background:#000!important;border:none!important}
 .stExpander summary{background:#0d0700!important;border-radius:20px}.stExpander summary *{color:#FF8800!important}
@@ -1715,6 +1709,32 @@ h1,h2,h3{border-bottom:none!important}
 .lamparas b{border-radius:10px;animation:latido 1.2s ease-in-out infinite}
 .lamparas b:nth-child(2){animation-delay:-.4s}.lamparas b:nth-child(3){animation-delay:-.8s}
 .w{opacity:0;animation:aparecer .25s ease-out forwards}
+.voto{animation:sello 1.3s ease-in-out infinite}
+.response-title span:last-child:not(:first-child){border:1.5px solid currentColor;border-radius:14px;
+ padding:0 12px;animation:sello 1.3s ease-in-out infinite}
+@keyframes sello{0%,100%{filter:brightness(1.15) drop-shadow(0 0 9px rgba(255,200,120,.55))}
+ 50%{filter:brightness(.6) drop-shadow(0 0 0 transparent)}}
+.st-key-descarga button,.st-key-voz button,.st-key-consulta [data-testid="stChatInput"]>div{
+ min-height:68px!important;border-radius:34px!important;border:1.5px solid #FF8800!important;
+ background:#120900!important;animation:respirar 3s ease-in-out infinite}
+.st-key-voz button p{font-size:1.7rem}
+.st-key-descarga button,.st-key-voz button{color:#FFB000!important;letter-spacing:3px}
+.st-key-descarga button:hover,.st-key-voz button:hover{background:#FF8800!important;color:#000!important}
+.st-key-descarga button:hover *,.st-key-voz button:hover *{color:#000!important}
+.st-key-consulta{border:1.5px solid rgba(255,136,0,.6)!important;border-radius:28px!important;
+ background:#080400;padding:22px!important;animation:respirar 3.5s ease-in-out infinite}
+.st-key-consulta [data-testid="stChatInput"]>div{display:flex;align-items:center;padding:0 14px!important}
+.st-key-consulta [data-testid="stChatInput"] div{background:transparent!important;border-color:transparent}
+.st-key-consulta textarea{border:none!important;background:transparent!important;color:#FFB000!important}
+.st-key-consulta textarea::placeholder{color:#B87020!important}
+.st-key-consulta [data-testid="stChatInput"]>div{justify-content:center!important}
+.st-key-consulta [data-testid="stChatInput"]>div>div{width:100%;align-items:center!important;align-content:center}
+.st-key-consulta [data-testid="stChatInputSubmitButton"]{border-radius:50%!important;align-self:center!important;position:static!important}
+.consulta-titulo{display:flex;justify-content:center;align-items:center;gap:14px;color:#FFB000;
+ font:700 1.5rem 'Orbitron',sans-serif;letter-spacing:5px;text-align:center}
+.consulta-titulo i{width:11px;height:11px;border-radius:50%;background:#00FFC8;box-shadow:0 0 10px #00FFC8;
+ animation:latido 1.4s ease-in-out infinite}
+.consulta-ayuda{text-align:center;color:#B87020;margin:6px 0 10px}
 @keyframes aparecer{to{opacity:1}}
 @keyframes latido{0%,100%{opacity:1}50%{opacity:.4}}
 @keyframes respirar{0%,100%{box-shadow:0 0 6px rgba(255,136,0,.15)}50%{box-shadow:0 0 22px rgba(255,136,0,.45)}}
@@ -1722,22 +1742,17 @@ h1,h2,h3{border-bottom:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}.w{opacity:1}}
 </style>""", unsafe_allow_html=True)
 
-# Input principal con capacidades de asistente
-st.markdown("### > QUERY INPUT INTERFACE")
-st.markdown("""
-<div style='color:#FF6600; font-family:"Share Tech Mono"; margin-bottom:15px;'>
-    > ENTER TACTICAL QUERY OR VOICE COMMAND...
-    > COMMANDS: analyze, search, execute, compose, schedule, solve
-</div>
-""", unsafe_allow_html=True)
-
-# Área de input con ejemplos
-col_input1, col_input2 = st.columns([3, 1])
-with col_input1:
-    dilema = st.chat_input("Type query or command here...", key="query_input")
-with col_input2:
-    if st.button("🎤 VOICE INPUT", use_container_width=True):
-        st.info("Voice input simulation: 'Analyze the security protocol vulnerability'")
+# Sección de consulta
+with st.container(border=True, key="consulta"):
+    st.markdown('<div class="consulta-titulo"><i></i>ENTER CODE TO MAGI<i></i></div>'
+                '<div class="consulta-ayuda">Escribe tu duda o problema. Los tres nodos lo deliberarán.</div>',
+                unsafe_allow_html=True)
+    col_input1, col_input2 = st.columns([7, 1])
+    with col_input1:
+        dilema = st.chat_input("Enter code to MAGI...", key="query_input")
+    with col_input2:
+        if st.button("🎤", key="voz", help="Ingreso de voz", use_container_width=True):
+            st.info("Voice input simulation: 'Analyze the security protocol vulnerability'")
 
 # Procesamiento principal mejorado con debate real
 if dilema and api_key:
