@@ -517,6 +517,19 @@ def seguro(texto: str) -> str:
     return html.escape(texto).replace("\n", "<br>")
 
 
+def escribir(texto: str, inicio: float = 0.0) -> Tuple[str, float]:
+    """Hace aparecer el texto palabra por palabra (solo CSS, no bloquea la app)"""
+    paso = min(0.06, 10 / max(len(texto.split()), 1))  # ningún texto tarda más de 10 s
+    t, lineas = inicio, []
+    for linea in texto.split("\n"):
+        palabras = []
+        for palabra in linea.split():
+            palabras.append(f'<span class="w" style="animation-delay:{t:.2f}s">{html.escape(palabra)}</span>')
+            t += paso
+        lineas.append(" ".join(palabras))
+    return "<br>".join(lineas), t
+
+
 def pdf_a_bytes(pdf) -> bytes:
     """Funciona con fpdf (antiguo) y con fpdf2"""
     salida = pdf.output(dest="S")
@@ -584,7 +597,7 @@ class MAGIDebateSystem:
         datos = json.dumps({"votos": votos, "criticas": criticas}, ensure_ascii=False)
         return self._preguntar(
             "Eres el sistema MAGI integrado. El veredicto ya está decidido y no puedes cambiarlo. "
-            "Explica en español el razonamiento, los desacuerdos y las acciones recomendadas. "
+            "Explica en español, en texto plano sin Markdown, el razonamiento, los desacuerdos y las acciones recomendadas. "
             "Si es UNCERTAIN, di que no hubo consenso y qué información falta.",
             f"Dilema: {dilema}\nVeredicto: {veredicto.value}\nDeliberación: {datos}", 0.4)
 
@@ -1447,6 +1460,11 @@ st.markdown(
 
 st.markdown('<div class="deco-line"></div>', unsafe_allow_html=True)
 
+# Los tres nodos escriben a la vez; la resolución empieza cuando terminan
+escritos = {n: escribir(st.session_state.magi_responses[n]) for n in NODOS}
+resolucion, _ = escribir(st.session_state.magi_responses["FINAL"],
+                         max(fin for _, fin in escritos.values()))
+
 # Mostrar respuestas anteriores si existen
 if any(st.session_state.magi_responses.values()):
     with st.expander("📜 COMPLETE DELIBERATION RECORD", expanded=True):
@@ -1470,7 +1488,7 @@ if any(st.session_state.magi_responses.values()):
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {seguro(st.session_state.magi_responses["MELCHIOR"])}
+                    {escritos["MELCHIOR"][0]}
                 </div>
                 <div style="color:#00CCFF; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: SCIENTIFIC | TOKENS: {len(st.session_state.magi_responses['MELCHIOR'].split())}
@@ -1489,7 +1507,7 @@ if any(st.session_state.magi_responses.values()):
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {seguro(st.session_state.magi_responses["BALTHASAR"])}
+                    {escritos["BALTHASAR"][0]}
                 </div>
                 <div style="color:#00FFAA; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: ETHICAL | TOKENS: {len(st.session_state.magi_responses['BALTHASAR'].split())}
@@ -1508,7 +1526,7 @@ if any(st.session_state.magi_responses.values()):
                     </span>
                 </div>
                 <div class="response-content" style="font-size: 1.1em;">
-                    {seguro(st.session_state.magi_responses["CASPER"])}
+                    {escritos["CASPER"][0]}
                 </div>
                 <div style="color:#FF6600; margin-top:10px; font-size:0.8em;">
                     ANALYSIS TYPE: INTUITIVE | TOKENS: {len(st.session_state.magi_responses['CASPER'].split())}
@@ -1519,7 +1537,7 @@ if any(st.session_state.magi_responses.values()):
     # Resolución final mejorada
     if st.session_state.magi_responses["FINAL"]:
         st.markdown(f"""
-        <div class="response-card final-card" style="animation: pulse 2s infinite;">
+        <div class="response-card final-card" >
             <div class="response-title">
                 <span style="color: {decision_color}; font-size: 1.5em; letter-spacing: 3px;">
                     >>> FINAL RESOLUTION <<<
@@ -1529,7 +1547,7 @@ if any(st.session_state.magi_responses.values()):
                 </span>
             </div>
             <div class="response-content" style="font-size: 1.2em;">
-                {seguro(st.session_state.magi_responses["FINAL"])}
+                {resolucion}
             </div>
             <div style="color:#FF0000; margin-top:15px; font-size:0.9em; border-top: 1px solid #FF0000; padding-top:10px;">
                 SYSTEM CONFIDENCE: {st.session_state.get('final_confidence', 0.85):.1%} | 
@@ -1664,6 +1682,45 @@ with st.sidebar:
             🎤 VOICE INTERFACE: ACTIVE
         </div>
         """, unsafe_allow_html=True)
+
+# ============================================
+# ESTILO SUAVE Y "VIVO" (se aplica al final para tener prioridad)
+# ============================================
+st.markdown("""<style>
+.stApp::before{display:none!important}
+header[data-testid="stHeader"]{background:#000!important;border:none!important}
+.stExpander summary{background:#0d0700!important;border-radius:20px}.stExpander summary *{color:#FF8800!important}
+.response-content{white-space:normal!important}
+h1,h2,h3,.decision-text,.stApp [style*="text-shadow"]{text-shadow:none!important}
+.stApp{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+[data-testid="stAppViewContainer"],[data-testid="stAppViewBlockContainer"],.stAppViewContainer{border:none!important}
+h1,h2,h3{border-bottom:none!important}
+.consola{clip-path:none!important;border-radius:28px;border:1.5px solid rgba(255,136,0,.6);padding:20px}
+.canal{border-radius:22px;border:1.5px solid var(--c)}
+.voto{border-radius:16px}
+.barras i{border-radius:6px}
+.cinta{height:5px;border-radius:5px;background:linear-gradient(90deg,transparent,#FF8800,#FFD080,#FF8800,transparent);
+ background-size:200% 100%;animation:fluir 4s linear infinite}
+.response-card,.download-section,[data-testid="stMetric"],.stExpander,.stButton>button,
+.stTextInput input,.stChatInput>div,.stTextArea textarea{border-radius:20px!important}
+.response-card{border-width:1.5px!important}
+.response-card::before{content:""!important;width:10px;height:10px;border-radius:50%;left:auto!important;
+ right:14px;top:12px!important;background:#FFB000;animation:latido 1.6s ease-in-out infinite}
+.canal,.consola,.response-card,[data-testid="stMetric"],.stExpander{animation:respirar 3.5s ease-in-out infinite!important}
+.canal:nth-of-type(3){animation-delay:-1.2s!important}.canal:nth-of-type(4){animation-delay:-2.4s!important}
+.num::after{content:"";display:block;width:8px;height:8px;border-radius:50%;background:var(--c);
+ animation:latido 1.4s ease-in-out infinite}
+.barras i.on{animation:latido 2.4s ease-in-out infinite}
+.barras i.on:nth-child(3n){animation-delay:-.8s}.barras i.on:nth-child(3n+1){animation-delay:-1.6s}
+.lamparas b{border-radius:10px;animation:latido 1.2s ease-in-out infinite}
+.lamparas b:nth-child(2){animation-delay:-.4s}.lamparas b:nth-child(3){animation-delay:-.8s}
+.w{opacity:0;animation:aparecer .25s ease-out forwards}
+@keyframes aparecer{to{opacity:1}}
+@keyframes latido{0%,100%{opacity:1}50%{opacity:.4}}
+@keyframes respirar{0%,100%{box-shadow:0 0 6px rgba(255,136,0,.15)}50%{box-shadow:0 0 22px rgba(255,136,0,.45)}}
+@keyframes fluir{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.w{opacity:1}}
+</style>""", unsafe_allow_html=True)
 
 # Input principal con capacidades de asistente
 st.markdown("### > QUERY INPUT INTERFACE")
