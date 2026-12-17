@@ -1261,7 +1261,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
     
     # Metadatos
     pdf.set_font("Courier", "", 9)
-    pdf.set_text_color(150, 150, 150)
+    pdf.set_text_color(90, 90, 90)
     fecha = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")
     pdf.cell(0, 6, f"REPORT CODE: MAGI-{hashlib.md5(dilema.encode()).hexdigest()[:8].upper()}", ln=True)
     pdf.cell(0, 6, f"TIMESTAMP: {fecha}", ln=True)
@@ -1274,7 +1274,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
     pdf.set_text_color(255, 102, 0)
     pdf.cell(0, 10, ">>> USER QUERY <<<", ln=True)
     pdf.set_font("Courier", "", 10)
-    pdf.set_text_color(200, 200, 200)
+    pdf.set_text_color(30, 30, 30)
     pdf.multi_cell(0, 6, limpiar_texto_para_pdf(dilema, 2000))
     pdf.ln(10)
     
@@ -1298,7 +1298,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
         
         # Contenido
         pdf.set_font("Courier", "", 9)
-        pdf.set_text_color(200, 200, 200)
+        pdf.set_text_color(30, 30, 30)
         pdf.multi_cell(0, 5, limpiar_texto_para_pdf(contenido, 3000))
         pdf.ln(8)
     
@@ -1311,7 +1311,7 @@ def crear_pdf_evangelion_mejorado(dilema: str, m: str, b: str, c: str, final: st
     pdf.set_text_color(255, 0, 0)
     pdf.cell(0, 12, ">>> FINAL RESOLUTION <<<", ln=True)
     pdf.set_font("Courier", "B", 10)
-    pdf.set_text_color(200, 200, 200)
+    pdf.set_text_color(30, 30, 30)
     pdf.multi_cell(0, 6, limpiar_texto_para_pdf(final, 4000))
     
     
